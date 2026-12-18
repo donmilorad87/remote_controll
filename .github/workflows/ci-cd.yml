@@ -175,50 +175,6 @@ jobs:
           path: dist/RemoteControl-windows-x64.zip
           if-no-files-found: error
 
-  build-macos:
-    name: 🍎 macOS (universal)
-    needs: [plan, test-desktop]
-    runs-on: macos-latest
-    env:
-      VERSION: ${{ needs.plan.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - run: make -C desktop/mac VERSION="$VERSION" CC="clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0"
-      - name: Package .app in .dmg
-        run: |
-          set -euo pipefail
-          app=dist/dmg/RemoteControl.app
-          mkdir -p "$app/Contents/MacOS"
-          cp desktop/mac/remotecontrol-desktop "$app/Contents/MacOS/RemoteControl"
-          cat > "$app/Contents/Info.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>RemoteControl</string>
-            <key>CFBundleDisplayName</key><string>RemoteControl</string>
-            <key>CFBundleIdentifier</key><string>rs.remotecontrol.desktop</string>
-            <key>CFBundleExecutable</key><string>RemoteControl</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>$VERSION</string>
-            <key>CFBundleVersion</key><string>${{ github.run_number }}</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-            <key>LSUIElement</key><true/>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict></plist>
-          EOF
-          plutil -lint "$app/Contents/Info.plist"
-          codesign --force --deep --sign - "$app" # ad-hoc: unsigned for Gatekeeper, but runs on Apple Silicon
-          lipo -info "$app/Contents/MacOS/RemoteControl"
-          "$app/Contents/MacOS/RemoteControl" --version
-          ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname RemoteControl -srcfolder dist/dmg -ov -format UDZO dist/RemoteControl-macos.dmg
-          ls -la dist
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: dist/RemoteControl-macos.dmg
-          if-no-files-found: error
-
   build-android:
     name: 🤖 Android (signed APK)
     needs: [plan, test-mobile]
@@ -268,12 +224,50 @@ jobs:
           if-no-files-found: error
 
   # Unsigned: no Apple Developer account yet. Signing + TestFlight later = secrets + one step (see README).
-  build-ios:
-    name: 📱 iOS (unsigned IPA)
-    needs: [plan, test-mobile]
+  # One job for both Apple builds: a second concurrent macOS job never got a runner (cancelled after 15 min queued).
+  build-apple:
+    name: 🍎 macOS (universal) + 📱 iOS (unsigned IPA)
+    needs: [plan, test-desktop, test-mobile]
     runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - run: make -C desktop/mac VERSION="$VERSION" CC="clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0"
+      - name: Package .app in .dmg
+        run: |
+          set -euo pipefail
+          app=dist/dmg/RemoteControl.app
+          mkdir -p "$app/Contents/MacOS"
+          cp desktop/mac/remotecontrol-desktop "$app/Contents/MacOS/RemoteControl"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>RemoteControl</string>
+            <key>CFBundleDisplayName</key><string>RemoteControl</string>
+            <key>CFBundleIdentifier</key><string>rs.remotecontrol.desktop</string>
+            <key>CFBundleExecutable</key><string>RemoteControl</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>${{ github.run_number }}</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>LSUIElement</key><true/>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app" # ad-hoc: unsigned for Gatekeeper, but runs on Apple Silicon
+          lipo -info "$app/Contents/MacOS/RemoteControl"
+          "$app/Contents/MacOS/RemoteControl" --version
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname RemoteControl -srcfolder dist/dmg -ov -format UDZO dist/RemoteControl-macos.dmg
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/RemoteControl-macos.dmg
+          if-no-files-found: error
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -297,7 +291,7 @@ jobs:
 
   release:
     name: 🏷️ Release v${{ needs.plan.outputs.version }}
-    needs: [plan, test-desktop, test-mobile, build-linux, build-windows, build-macos, build-android, build-ios]
+    needs: [plan, test-desktop, test-mobile, build-linux, build-windows, build-android, build-apple]
     if: ${{ needs.plan.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
