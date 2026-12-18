@@ -9,7 +9,7 @@ Always the latest release:
 | Platform | File |
 |----------|------|
 | Windows 10/11 (x64) | [RemoteControl-windows-x64.zip](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-windows-x64.zip) |
-| macOS 11+ (Apple Silicon + Intel) | [RemoteControl-macos.dmg](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-macos.dmg) |
+| macOS 12+ (Apple Silicon + Intel) | [RemoteControl-macos.dmg](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-macos.dmg) |
 | Linux x64 | [RemoteControl-linux-x64.tar.gz](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-linux-x64.tar.gz) · [.deb](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-linux-x64.deb) |
 | Android | [RemoteControl-android.apk](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-android.apk) |
 | iPhone (sideload) | [RemoteControl-ios-unsigned.ipa](https://github.com/donmilorad87/remote_controll/releases/latest/download/RemoteControl-ios-unsigned.ipa) |

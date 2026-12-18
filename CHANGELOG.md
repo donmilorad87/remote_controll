@@ -10,7 +10,7 @@ list the commit subjects; this file is the curated version.
 
 ## [1.0.0] - 2026-12-18
 ### Added
-- Downloadable builds for every platform on each release: Windows x64 (.zip), macOS universal (.dmg), Linux x64
+- Downloadable builds for every platform on each release: Windows x64 (.zip), macOS 12+ universal (.dmg), Linux x64
   (.tar.gz and .deb), Android (signed .apk) and iPhone (unsigned .ipa for AltStore/Sideloadly), with SHA256 checksums.
 - The desktop apps show their version in the tray/menu bar and answer `--version`.
 - The phone app and the desktop apps carry the release version.
@@ -20,6 +20,7 @@ list the commit subjects; this file is the curated version.
 - The Windows app is now 64-bit.
 - The Android app builds with the current Flutter toolchain (Gradle 9, Android Gradle Plugin 9).
 ### Fixed
+- The macOS app builds again and asks for the Accessibility permission it needs to move the mouse and type.
 - The Linux desktop app initialises GTK before creating its tray icon.
 - A desktop name longer than 255 characters is shortened correctly in the LAN announcement instead of being cut to
   a few characters.

@@ -16,7 +16,7 @@ static const int DIR_DY[9] = { -1, 1,  0, 0, -1, -1, 1, 1, 0 };
 int rc_input_init(void)
 {
     /* CGEvent doesn't require initialization, but we need Accessibility permissions */
-    if (!CGRequestPostEvent(NULL)) {
+    if (!CGRequestPostEventAccess()) {
         fprintf(stderr, "[input] Note: App may need Accessibility permissions\n");
     }
 
