@@ -1,0 +1,339 @@
+# RemoteControl CI/CD
+#
+# Push to master    → 🧭 plan → tests → build all five apps → 🏷️ release vX.Y.Z (automatic, every green push)
+# Pull request      → 🧭 plan → tests → build all five apps (artifacts only, never released)
+# Manual run        → same as a PR; the "test_groups" input picks the test groups
+#
+# Version (scripts/ci/release.mjs): highest vX.Y.Z tag + patch. In the head commit message:
+#   `[release: minor]` / `[release: major]` bump those, `[no-release]` builds without releasing.
+#   No tag yet → mobile/pubspec.yaml's version. The version is passed to the builds; nothing is committed back.
+# The release job creates the tag with GITHUB_TOKEN, and tags created that way do not start workflows, so there is
+# no second run. Pushing a tag by hand does nothing either (there is no tag trigger): releases come from master only.
+# Test groups: `[test: protocol,session]` in the head commit message or PR title (see tests/groups.json).
+name: CI/CD
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      test_groups:
+        description: 'Test groups (comma-separated, empty = all): protocol, session, mobile, ci'
+        required: false
+        default: ''
+
+# One run at a time per branch, so two quick pushes to master cannot compute the same version.
+# PR runs are replaced by newer pushes; master runs queue.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  NODE_VERSION: 26
+
+jobs:
+  plan:
+    name: 🧭 Plan (test groups, version)
+    runs-on: ubuntu-24.04
+    outputs:
+      groups: ${{ steps.pick.outputs.groups }}
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags, to compute the next version
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Pick the test groups
+        id: pick
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_GROUPS: ${{ inputs.test_groups }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/ci/pick-groups.mjs
+
+      - name: Next version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: node scripts/ci/release.mjs plan
+
+  test-desktop:
+    name: 🧪 Tests (C + CI scripts)
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Every test file is in a group
+        run: node scripts/test-groups.mjs --check
+      - name: C unit tests (-Werror, ASan/UBSan)
+        run: node scripts/test-groups.mjs "${{ needs.plan.outputs.groups }}" --kind=c
+      - name: CI script tests
+        run: node scripts/test-groups.mjs "${{ needs.plan.outputs.groups }}" --kind=ci
+
+  test-mobile:
+    name: 🧪 Tests (Flutter analyze + test)
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: mobile
+      # Infos are only Flutter 3.47's material.dart → material_ui deprecation; warnings and errors fail.
+      - run: flutter analyze --no-fatal-infos
+        working-directory: mobile
+      - name: Flutter tests
+        run: node scripts/test-groups.mjs "${{ needs.plan.outputs.groups }}" --kind=dart
+
+  build-linux:
+    name: 🐧 Linux x64
+    needs: [plan, test-desktop]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxtst-dev libgtk-3-dev libpulse-dev
+      - run: make -C desktop/linux VERSION="$VERSION"
+      - name: Package .tar.gz and .deb
+        run: |
+          set -euo pipefail
+          mkdir -p dist/RemoteControl
+          install -m 755 desktop/linux/remotecontrol-desktop dist/RemoteControl/remotecontrol-desktop
+          cp LICENSE dist/RemoteControl/
+          tar -C dist -czf dist/RemoteControl-linux-x64.tar.gz RemoteControl
+          pkg=dist/deb
+          install -D -m 755 desktop/linux/remotecontrol-desktop "$pkg/usr/bin/remotecontrol-desktop"
+          install -D -m 644 LICENSE "$pkg/usr/share/doc/remotecontrol/copyright"
+          mkdir -p "$pkg/DEBIAN"
+          cat > "$pkg/DEBIAN/control" <<EOF
+          Package: remotecontrol
+          Version: $VERSION
+          Architecture: amd64
+          Maintainer: RemoteControl <noreply@github.com>
+          Depends: libgtk-3-0t64 | libgtk-3-0, libx11-6, libxtst6, libpulse0
+          Description: Control this PC from your phone over the LAN
+           Desktop side of RemoteControl: receives cursor, keyboard and volume events over UDP.
+          EOF
+          dpkg-deb --root-owner-group --build "$pkg" dist/RemoteControl-linux-x64.deb
+          dist/RemoteControl/remotecontrol-desktop --version
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            dist/RemoteControl-linux-x64.tar.gz
+            dist/RemoteControl-linux-x64.deb
+          if-no-files-found: error
+
+  build-windows:
+    name: 🪟 Windows x64
+    needs: [plan, test-desktop]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+      - run: make -C desktop/windows -f Makefile.mingw32 VERSION="${{ needs.plan.outputs.version }}"
+      - name: Package .zip
+        run: |
+          set -euo pipefail
+          mkdir -p dist/RemoteControl
+          cp desktop/windows/remotecontrol-desktop.exe dist/RemoteControl/RemoteControl.exe
+          cp LICENSE dist/RemoteControl/LICENSE.txt
+          # Single file: only system DLLs may be imported.
+          x86_64-w64-mingw32-objdump -p dist/RemoteControl/RemoteControl.exe | grep 'DLL Name'
+          (cd dist && zip -qr RemoteControl-windows-x64.zip RemoteControl)
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/RemoteControl-windows-x64.zip
+          if-no-files-found: error
+
+  build-macos:
+    name: 🍎 macOS (universal)
+    needs: [plan, test-desktop]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -C desktop/mac VERSION="$VERSION" CC="clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0"
+      - name: Package .app in .dmg
+        run: |
+          set -euo pipefail
+          app=dist/dmg/RemoteControl.app
+          mkdir -p "$app/Contents/MacOS"
+          cp desktop/mac/remotecontrol-desktop "$app/Contents/MacOS/RemoteControl"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>RemoteControl</string>
+            <key>CFBundleDisplayName</key><string>RemoteControl</string>
+            <key>CFBundleIdentifier</key><string>rs.remotecontrol.desktop</string>
+            <key>CFBundleExecutable</key><string>RemoteControl</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>${{ github.run_number }}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>LSUIElement</key><true/>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app" # ad-hoc: unsigned for Gatekeeper, but runs on Apple Silicon
+          lipo -info "$app/Contents/MacOS/RemoteControl"
+          "$app/Contents/MacOS/RemoteControl" --version
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname RemoteControl -srcfolder dist/dmg -ov -format UDZO dist/RemoteControl-macos.dmg
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/RemoteControl-macos.dmg
+          if-no-files-found: error
+
+  build-android:
+    name: 🤖 Android (signed APK)
+    needs: [plan, test-mobile]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Release keystore from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            # PRs from forks get no secrets: build debug-signed, never released.
+            if [ "${{ needs.plan.outputs.release }}" = "true" ]; then echo "::error::Android signing secrets missing"; exit 1; fi
+            echo "::warning::No signing secrets: APK is debug-signed (not for release)"; exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > mobile/android/key.properties
+      - name: Build APK
+        working-directory: mobile
+        run: flutter build apk --release --build-name="${{ needs.plan.outputs.version }}" --build-number="${{ github.run_number }}"
+      - name: Verify signature
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk dist/RemoteControl-android.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify --print-certs dist/RemoteControl-android.apk | grep 'DN'
+          rm -f mobile/android/key.properties "$RUNNER_TEMP/release.jks"
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/RemoteControl-android.apk
+          if-no-files-found: error
+
+  # Unsigned: no Apple Developer account yet. Signing + TestFlight later = secrets + one step (see README).
+  build-ios:
+    name: 📱 iOS (unsigned IPA)
+    needs: [plan, test-mobile]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build (no codesign)
+        working-directory: mobile
+        run: flutter build ios --release --no-codesign --build-name="${{ needs.plan.outputs.version }}" --build-number="${{ github.run_number }}"
+      - name: Package .ipa
+        run: |
+          set -euo pipefail
+          mkdir -p dist/ipa/Payload
+          cp -R mobile/build/ios/iphoneos/Runner.app dist/ipa/Payload/
+          (cd dist/ipa && zip -qry ../RemoteControl-ios-unsigned.ipa Payload)
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios
+          path: dist/RemoteControl-ios-unsigned.ipa
+          if-no-files-found: error
+
+  release:
+    name: 🏷️ Release v${{ needs.plan.outputs.version }}
+    needs: [plan, test-desktop, test-mobile, build-linux, build-windows, build-macos, build-android, build-ios]
+    if: ${{ needs.plan.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the tag and the GitHub Release
+    env:
+      TAG: v${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags + history for the release notes
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums and notes
+        run: |
+          set -euo pipefail
+          cd dist
+          for name in RemoteControl-windows-x64.zip RemoteControl-macos.dmg RemoteControl-linux-x64.tar.gz \
+                      RemoteControl-android.apk RemoteControl-ios-unsigned.ipa RemoteControl-linux-x64.deb; do
+            test -s "$name" || { echo "::error::missing asset $name"; exit 1; }
+          done
+          sha256sum RemoteControl-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          node scripts/ci/release.mjs notes > notes.txt
+          printf '\nThe curated history is in CHANGELOG.md.\n' >> notes.txt
+          { echo "## 🏷️ $TAG"; cat notes.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Create tag + GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "::error::$TAG already exists"; exit 1; fi
+          gh release create "$TAG" dist/RemoteControl-* dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "RemoteControl $TAG" --notes-file notes.txt --latest

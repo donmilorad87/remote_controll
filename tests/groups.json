@@ -1,0 +1,21 @@
+{
+  "groups": {
+    "protocol": {
+      "description": "Binary UDP protocol: C encode/decode and the Flutter side's byte layout",
+      "c": ["tests/c/test_protocol.c"],
+      "dart": ["mobile/test/protocol_test.dart"]
+    },
+    "session": {
+      "description": "Desktop session rules: connect, known-sender check, slot limit, 30 s timeout",
+      "c": ["tests/c/test_session.c"]
+    },
+    "mobile": {
+      "description": "Flutter app widgets (discovery screen)",
+      "dart": ["mobile/test/widget_test.dart"]
+    },
+    "ci": {
+      "description": "CI scripts: test-group picking, next release version, release notes",
+      "ci": ["tests/ci/*.test.mjs"]
+    }
+  }
+}

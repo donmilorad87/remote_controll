@@ -82,7 +82,7 @@ class RemoteProvider extends ChangeNotifier {
 
   /// Reconnect all previously connected desktops (after app sleep/resume)
   Future<void> reconnectAll() async {
-    print('[remote] Reconnecting all desktops...');
+    debugPrint('[remote] Reconnecting all desktops...');
     final entries = Map<String, DesktopConnection>.from(_connections);
 
     for (final entry in entries.entries) {
@@ -94,10 +94,10 @@ class RemoteProvider extends ChangeNotifier {
       final ok = await fresh.connect();
       if (ok) {
         _connections[entry.key] = fresh;
-        print('[remote] Reconnected to ${desktop.name}');
+        debugPrint('[remote] Reconnected to ${desktop.name}');
       } else {
         _connections.remove(entry.key);
-        print('[remote] Failed to reconnect to ${desktop.name}');
+        debugPrint('[remote] Failed to reconnect to ${desktop.name}');
       }
     }
 

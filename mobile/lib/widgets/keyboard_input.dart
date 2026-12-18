@@ -47,7 +47,9 @@ class _KeyboardInputWidgetState extends State<KeyboardInputWidget> {
         if (ks != null) c.sendKeyPress(ks, mod: ch != lower && ch == ch.toUpperCase() ? 0x01 : 0);
       }
     } else if (txt.length < _last.length) {
-      for (int i = 0; i < _last.length - txt.length; i++) c.sendKeyPress(_ksBackspace);
+      for (int i = 0; i < _last.length - txt.length; i++) {
+        c.sendKeyPress(_ksBackspace);
+      }
     }
     _last = txt;
   }

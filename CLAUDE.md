@@ -71,3 +71,11 @@ remote/
 - Functions ≤ 60 lines, ≥ 2 assertions per function
 - No recursion, no goto, bounded loops
 - Compile with `-Wall -Wextra -Werror`
+
+## Releases and changelog
+
+- Every push to master that passes CI becomes a GitHub Release (patch bump; `[release: minor|major]`,
+  `[no-release]` in the commit message). See README "CI/CD and releases".
+- Every behaviour change adds a line under `## [Unreleased]` in CHANGELOG.md in the same commit; when CI
+  publishes vX.Y.Z, fold `[Unreleased]` into `[X.Y.Z]` (changelog skill).
+- Tests: `node scripts/test-groups.mjs all`; a new test file must be added to tests/groups.json.

@@ -43,3 +43,5 @@ mobile/android/key.properties
 # Build outputs (CI)
 dist/
 tests/c/build/
+mobile/android/build/
+mobile/android/.kotlin/

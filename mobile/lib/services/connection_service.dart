@@ -1,6 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'protocol.dart';
 
 /// Manages a single connection to one desktop
@@ -15,9 +15,9 @@ class DesktopConnection {
   StreamSubscription? _sub;
 
   Future<bool> connect() async {
-    print('[conn] Connecting to ${desktop.ip}:${desktop.port} (${desktop.name})');
+    debugPrint('[conn] Connecting to ${desktop.ip}:${desktop.port} (${desktop.name})');
     _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-    print('[conn] Local socket bound to port ${_socket!.port}');
+    debugPrint('[conn] Local socket bound to port ${_socket!.port}');
 
     final addr = InternetAddress(desktop.ip);
     _socket!.send(Protocol.connectPacket(), addr, desktop.port);
@@ -28,7 +28,7 @@ class DesktopConnection {
       if (event == RawSocketEvent.read) {
         final dg = _socket?.receive();
         if (dg != null && dg.data.isNotEmpty) {
-          print('[conn] Got reply: 0x${dg.data[0].toRadixString(16)} from ${dg.address.address}');
+          debugPrint('[conn] Got reply: 0x${dg.data[0].toRadixString(16)} from ${dg.address.address}');
           if (dg.data[0] == EventType.connected && !completer.isCompleted) {
             completer.complete(true);
           }
@@ -38,7 +38,7 @@ class DesktopConnection {
 
     final timeout = Timer(const Duration(seconds: 3), () {
       if (!completer.isCompleted) {
-        print('[conn] Connection timeout!');
+        debugPrint('[conn] Connection timeout!');
         completer.complete(false);
       }
     });
@@ -47,11 +47,11 @@ class DesktopConnection {
     timeout.cancel();
 
     if (connected) {
-      print('[conn] Connected successfully!');
+      debugPrint('[conn] Connected successfully!');
       _heartbeat = Timer.periodic(
           const Duration(seconds: 8), (_) => _send(Protocol.heartbeat()));
     } else {
-      print('[conn] Connection FAILED');
+      debugPrint('[conn] Connection FAILED');
       _sub?.cancel();
       _sub = null;
       _socket?.close();
@@ -71,12 +71,12 @@ class DesktopConnection {
 
   void _send(Uint8List data) {
     if (_socket == null || !connected) {
-      print('[conn] SEND BLOCKED: socket=${_socket != null}, connected=$connected');
+      debugPrint('[conn] SEND BLOCKED: socket=${_socket != null}, connected=$connected');
       return;
     }
     final sent = _socket!.send(data, InternetAddress(desktop.ip), desktop.port);
     if (sent != data.length) {
-      print('[conn] SEND PARTIAL: $sent/${data.length}');
+      debugPrint('[conn] SEND PARTIAL: $sent/${data.length}');
     }
   }
 
