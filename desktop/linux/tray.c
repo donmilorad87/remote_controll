@@ -35,6 +35,10 @@ int rc_tray_init(rc_tray_quit_cb on_quit, rc_tray_reconnect_cb on_reconnect)
     assert(on_quit != NULL);
     g_quit_cb = on_quit;
 
+    if (!gtk_init_check(NULL, NULL)) {
+        fprintf(stderr, "[tray] GTK init failed (no display?)\n");
+        return -1;
+    }
     g_status_icon = gtk_status_icon_new_from_icon_name("network-transmit");
     gtk_status_icon_set_tooltip_text(g_status_icon, "RemoteControl");
     gtk_status_icon_set_visible(g_status_icon, TRUE);

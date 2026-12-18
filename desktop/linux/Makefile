@@ -21,6 +21,10 @@ $(TARGET): $(OBJECTS)
 	$(CC) -o $@ $^ $(LDFLAGS)
 	@echo "=== Build OK: $(TARGET) ==="
 
+# GtkStatusIcon is deprecated, but it is the only GTK3 tray API that needs no
+# libappindicator; silence that one deprecation for tray.c only.
+tray.o: CFLAGS += -DGDK_DISABLE_DEPRECATION_WARNINGS
+
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 

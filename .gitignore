@@ -28,3 +28,18 @@ mobile/ios/.symlinks/
 # OS
 .DS_Store
 Thumbs.db
+
+# Tooling / local
+.playwright-mcp/
+.claude/settings.local.json
+*.gif
+
+# Android release keystore backup (never commit)
+signing/
+*.jks
+*.keystore
+mobile/android/key.properties
+
+# Build outputs (CI)
+dist/
+tests/c/build/
