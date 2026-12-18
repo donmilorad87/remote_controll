@@ -1,5 +1,6 @@
 CC = clang
-CFLAGS = -Wall -Wextra -Werror -std=c11 -I../shared
+VERSION ?= dev
+CFLAGS = -Wall -Wextra -Werror -std=c11 -DRC_VERSION=\"$(VERSION)\" -I../shared
 OBJCFLAGS = -fobjc-arc
 FRAMEWORKS = -framework Cocoa -framework CoreGraphics -framework CoreAudio \
              -framework AudioToolbox -framework Carbon

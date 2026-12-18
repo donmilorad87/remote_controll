@@ -112,33 +112,6 @@ static void *announce_thread_func(void *arg)
     return NULL;
 }
 
-/* ─── Find or add mobile slot ────────────────────────────────────── */
-
-static rc_mobile_slot_t *find_or_add_mobile(rc_desktop_t *d, struct sockaddr_in *addr)
-{
-    /* Check existing */
-    for (int i = 0; i < RC_MAX_MOBILES; i++) {
-        if (d->mobiles[i].active &&
-            d->mobiles[i].addr.sin_addr.s_addr == addr->sin_addr.s_addr &&
-            d->mobiles[i].addr.sin_port == addr->sin_port) {
-            d->mobiles[i].last_seen = time(NULL);
-            return &d->mobiles[i];
-        }
-    }
-    /* Add new */
-    for (int i = 0; i < RC_MAX_MOBILES; i++) {
-        if (!d->mobiles[i].active) {
-            d->mobiles[i].active = true;
-            d->mobiles[i].addr = *addr;
-            d->mobiles[i].last_seen = time(NULL);
-            fprintf(stdout, "[net] Mobile connected from %s:%d\n",
-                    inet_ntoa(addr->sin_addr), ntohs(addr->sin_port));
-            return &d->mobiles[i];
-        }
-    }
-    return NULL;
-}
-
 /* ─── Main receive thread ────────────────────────────────────────── */
 
 static void *recv_thread_func(void *arg)
@@ -163,7 +136,14 @@ static void *recv_thread_func(void *arg)
 
         switch (evt.type) {
         case RC_EVT_CONNECT: {
-            find_or_add_mobile(d, &sender);
+            int slot = rc_session_connect(d->mobiles, RC_MAX_MOBILES, &sender, time(NULL));
+            if (slot < 0) {
+                fprintf(stderr, "[net] Rejected %s: all %d slots in use\n",
+                        inet_ntoa(sender.sin_addr), RC_MAX_MOBILES);
+                break;
+            }
+            fprintf(stdout, "[net] Mobile connected from %s:%d\n",
+                    inet_ntoa(sender.sin_addr), ntohs(sender.sin_port));
             /* Reply with CONNECTED */
             uint8_t reply[4];
             int rlen = rc_ser_connected(reply, sizeof(reply));
@@ -181,45 +161,19 @@ static void *recv_thread_func(void *arg)
             }
             break;
         }
-        case RC_EVT_HEARTBEAT: {
-            /* Update last_seen for known mobile */
-            for (int i = 0; i < RC_MAX_MOBILES; i++) {
-                if (d->mobiles[i].active &&
-                    d->mobiles[i].addr.sin_addr.s_addr == sender.sin_addr.s_addr &&
-                    d->mobiles[i].addr.sin_port == sender.sin_port) {
-                    d->mobiles[i].last_seen = time(NULL);
-                    break;
-                }
-            }
+        case RC_EVT_HEARTBEAT:
+            rc_session_touch(d->mobiles, RC_MAX_MOBILES, &sender, time(NULL));
             break;
-        }
-        default: {
-            /* Accept events from any known mobile */
-            bool known = false;
-            for (int i = 0; i < RC_MAX_MOBILES; i++) {
-                if (d->mobiles[i].active &&
-                    d->mobiles[i].addr.sin_addr.s_addr == sender.sin_addr.s_addr &&
-                    d->mobiles[i].addr.sin_port == sender.sin_port) {
-                    known = true;
-                    d->mobiles[i].last_seen = time(NULL);
-                    break;
-                }
-            }
-            if (known) {
+        default:
+            /* Only mobiles that sent CONNECT may control this desktop. */
+            if (rc_session_touch(d->mobiles, RC_MAX_MOBILES, &sender, time(NULL))) {
                 rc_handle_event(&evt);
             }
             break;
         }
-        }
 
-        /* Cleanup stale mobiles (no heartbeat for 30s) */
-        time_t now = time(NULL);
-        for (int i = 0; i < RC_MAX_MOBILES; i++) {
-            if (d->mobiles[i].active && (now - d->mobiles[i].last_seen) > 30) {
-                fprintf(stdout, "[net] Mobile timed out\n");
-                d->mobiles[i].active = false;
-            }
-        }
+        int expired = rc_session_expire(d->mobiles, RC_MAX_MOBILES, time(NULL));
+        if (expired > 0) fprintf(stdout, "[net] %d mobile(s) timed out\n", expired);
     }
     return NULL;
 }

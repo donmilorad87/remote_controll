@@ -67,20 +67,6 @@ static unsigned __stdcall announce_func(void *arg)
     return 0;
 }
 
-/* Find or add mobile */
-static rc_mobile_slot_t *find_or_add(rc_desktop_t *d, struct sockaddr_in *addr)
-{
-    for (int i = 0; i < RC_MAX_MOBILES; i++) {
-        if (d->mobiles[i].active && d->mobiles[i].addr.sin_addr.s_addr == addr->sin_addr.s_addr && d->mobiles[i].addr.sin_port == addr->sin_port) {
-            d->mobiles[i].last_seen = time(NULL); return &d->mobiles[i];
-        }
-    }
-    for (int i = 0; i < RC_MAX_MOBILES; i++) {
-        if (!d->mobiles[i].active) { d->mobiles[i].active = true; d->mobiles[i].addr = *addr; d->mobiles[i].last_seen = time(NULL); return &d->mobiles[i]; }
-    }
-    return NULL;
-}
-
 /* Recv thread */
 static unsigned __stdcall recv_func(void *arg)
 {
@@ -95,7 +81,7 @@ static unsigned __stdcall recv_func(void *arg)
         if (rc_event_deserialize(buf, (size_t)n, &evt) != 0) continue;
 
         if (evt.type == RC_EVT_CONNECT) {
-            find_or_add(d, &sender);
+            if (rc_session_connect(d->mobiles, RC_MAX_MOBILES, &sender, time(NULL)) < 0) continue; /* all slots in use */
             /* Reply with CONNECTED */
             uint8_t r[4]; int rl = rc_ser_connected(r, sizeof(r));
             if (rl > 0) sendto((SOCKET)d->udp_fd, (const char *)r, rl, 0, (struct sockaddr *)&sender, slen);
@@ -104,24 +90,11 @@ static unsigned __stdcall recv_func(void *arg)
             int alen = rc_ser_announce(d->info.name, d->info.listen_port, ann, sizeof(ann));
             if (alen > 0) sendto((SOCKET)d->udp_fd, (const char *)ann, alen, 0, (struct sockaddr *)&sender, slen);
         } else if (evt.type == RC_EVT_HEARTBEAT) {
-            for (int i = 0; i < RC_MAX_MOBILES; i++) {
-                if (d->mobiles[i].active && d->mobiles[i].addr.sin_addr.s_addr == sender.sin_addr.s_addr && d->mobiles[i].addr.sin_port == sender.sin_port)
-                    d->mobiles[i].last_seen = time(NULL);
-            }
-        } else {
-            bool ok = false;
-            for (int i = 0; i < RC_MAX_MOBILES; i++) {
-                if (d->mobiles[i].active && d->mobiles[i].addr.sin_addr.s_addr == sender.sin_addr.s_addr && d->mobiles[i].addr.sin_port == sender.sin_port) {
-                    ok = true; d->mobiles[i].last_seen = time(NULL); break;
-                }
-            }
-            if (ok) rc_handle_event(&evt);
+            rc_session_touch(d->mobiles, RC_MAX_MOBILES, &sender, time(NULL));
+        } else if (rc_session_touch(d->mobiles, RC_MAX_MOBILES, &sender, time(NULL))) {
+            rc_handle_event(&evt); /* only mobiles that sent CONNECT */
         }
-
-        time_t now = time(NULL);
-        for (int i = 0; i < RC_MAX_MOBILES; i++) {
-            if (d->mobiles[i].active && (now - d->mobiles[i].last_seen) > 30) d->mobiles[i].active = false;
-        }
+        rc_session_expire(d->mobiles, RC_MAX_MOBILES, time(NULL));
     }
     return 0;
 }

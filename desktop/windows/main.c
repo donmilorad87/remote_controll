@@ -44,7 +44,12 @@ static void on_reconnect(void) { /* auto-discovery — nothing to do */ }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nShow)
 {
-    (void)hPrev; (void)cmdLine; (void)nShow;
+    (void)hPrev; (void)nShow;
+
+    if (cmdLine != NULL && strstr(cmdLine, "--version") != NULL) {
+        MessageBoxA(NULL, "RemoteControl " RC_VERSION, "RemoteControl", MB_OK | MB_ICONINFORMATION);
+        return 0;
+    }
 
     rc_input_init();
     rc_volume_init();
@@ -56,7 +61,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmdLine, int nSho
 
     if (rc_tray_init(hInstance, on_quit, on_reconnect) == 0) {
         char status[128];
-        snprintf(status, sizeof(status), "%s (%s)", g_desktop.info.name, g_desktop.info.lan_ip);
+        snprintf(status, sizeof(status), "%s (%s) v%s", g_desktop.info.name, g_desktop.info.lan_ip, RC_VERSION);
         rc_tray_set_status(status);
         rc_tray_run();
     }

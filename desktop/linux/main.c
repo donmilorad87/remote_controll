@@ -51,9 +51,13 @@ static void on_quit(void) { g_running = 0; }
 static void on_reconnect(void) { /* No-op for auto-discovery */ }
 static void signal_handler(int sig) { (void)sig; g_running = 0; }
 
-int main(void)
+int main(int argc, char **argv)
 {
-    fprintf(stdout, "=== RemoteControl Desktop (Linux) ===\n");
+    if (argc > 1 && strcmp(argv[1], "--version") == 0) {
+        printf("RemoteControl %s\n", RC_VERSION);
+        return EXIT_SUCCESS;
+    }
+    fprintf(stdout, "=== RemoteControl Desktop (Linux) %s ===\n", RC_VERSION);
 
     if (rc_input_init() != 0) {
         fprintf(stderr, "[main] X11 input init failed\n");
@@ -79,8 +83,8 @@ int main(void)
 
     if (rc_tray_init(on_quit, on_reconnect) == 0) {
         char status[128];
-        snprintf(status, sizeof(status), "%s (%s)",
-                 g_desktop.info.name, g_desktop.info.lan_ip);
+        snprintf(status, sizeof(status), "%s (%s) v%s",
+                 g_desktop.info.name, g_desktop.info.lan_ip, RC_VERSION);
         rc_tray_set_status(status);
         rc_tray_run();
     } else {

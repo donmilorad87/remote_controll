@@ -66,7 +66,7 @@ typedef struct {
 /* ─── Deserialize ────────────────────────────────────────────────── */
 static inline int rc_event_deserialize(const uint8_t *buf, size_t len, rc_event_t *evt)
 {
-    if (len < 1 || evt == NULL) return -1;
+    if (buf == NULL || len < 1 || evt == NULL) return -1;
     memset(evt, 0, sizeof(*evt));
     evt->type = buf[0];
     size_t off = 1;
@@ -173,8 +173,11 @@ static inline int rc_ser_volume(uint8_t act, uint8_t *b, size_t s)
 
 static inline int rc_ser_announce(const char *name, uint16_t port, uint8_t *b, size_t s)
 {
-    uint8_t nlen = (uint8_t)strlen(name);
-    if (nlen > RC_MAX_NAME_LEN) nlen = RC_MAX_NAME_LEN;
+    if (name == NULL || b == NULL) return -1;
+    /* Clamp before narrowing: a 260-char name must not wrap to 4. */
+    size_t name_len = 0;
+    while (name_len < RC_MAX_NAME_LEN && name[name_len] != '\0') name_len++;
+    uint8_t nlen = (uint8_t)name_len;
     size_t total = 1 + 1 + nlen + 2;
     if (s < total) return -1;
     b[0] = RC_EVT_ANNOUNCE;

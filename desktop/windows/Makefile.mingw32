@@ -1,6 +1,7 @@
-# Cross-compile RemoteControl Windows desktop (32-bit) from Ubuntu
-CC = i686-w64-mingw32-gcc
-CFLAGS = -Wall -Wextra -Werror -std=c11 -O2 -I../shared -Wno-cast-function-type
+# Cross-compile RemoteControl Windows desktop (x64) from Ubuntu: apt install gcc-mingw-w64-x86-64
+CC = x86_64-w64-mingw32-gcc
+VERSION ?= dev
+CFLAGS = -Wall -Wextra -Werror -std=c11 -DRC_VERSION=\"$(VERSION)\" -O2 -I../shared -Wno-cast-function-type
 LDFLAGS = -lws2_32 -lwinmm -lshell32 -luser32 -lole32 -lcomctl32 -lgdi32 -loleaut32 -luuid -liphlpapi -mwindows
 
 SOURCES = main.c server_net.c input_win32.c volume_win32.c tray.c
@@ -13,7 +14,7 @@ all: $(TARGET)
 
 $(TARGET): $(OBJECTS)
 	$(CC) -o $@ $^ $(LDFLAGS)
-	@echo "=== Build OK: $(TARGET) (32-bit) ==="
+	@echo "=== Build OK: $(TARGET) (x64) ==="
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<

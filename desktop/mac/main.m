@@ -5,6 +5,7 @@
 #include "volume_macos.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 static rc_desktop_t g_desktop;
 
@@ -48,7 +49,7 @@ void rc_handle_event(const rc_event_t *event) {
     self.statusItem.button.title = title;
 
     NSMenu *menu = [[NSMenu alloc] init];
-    NSString *info = [NSString stringWithFormat:@"%s (%s)", g_desktop.info.name, g_desktop.info.lan_ip];
+    NSString *info = [NSString stringWithFormat:@"%s (%s) v%s", g_desktop.info.name, g_desktop.info.lan_ip, RC_VERSION];
     [menu addItemWithTitle:info action:nil keyEquivalent:@""].enabled = NO;
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"Quit" action:@selector(onQuit:) keyEquivalent:@"q"].target = self;
@@ -58,7 +59,10 @@ void rc_handle_event(const rc_event_t *event) {
 @end
 
 int main(int argc, const char *argv[]) {
-    (void)argc; (void)argv;
+    if (argc > 1 && strcmp(argv[1], "--version") == 0) {
+        printf("RemoteControl %s\n", RC_VERSION);
+        return 0;
+    }
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];

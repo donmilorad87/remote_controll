@@ -1,5 +1,6 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -Werror -std=c11 -I../shared
+VERSION ?= dev
+CFLAGS = -Wall -Wextra -Werror -std=c11 -DRC_VERSION=\"$(VERSION)\" -I../shared
 
 GTK_CFLAGS = $(shell pkg-config --cflags gtk+-3.0 2>/dev/null)
 GTK_LIBS = $(shell pkg-config --libs gtk+-3.0 2>/dev/null)

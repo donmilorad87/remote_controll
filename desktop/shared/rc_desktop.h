@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "rc_protocol.h"
+#include "rc_session.h"
 
 #ifdef _WIN32
     #include <winsock2.h>
@@ -16,14 +17,11 @@
     #include <netinet/in.h>
 #endif
 
-#define RC_MAX_MOBILES  8
 #define RC_CONFIG_FILE  ".remotecontrol.conf"
 
-typedef struct {
-    bool                active;
-    struct sockaddr_in  addr;
-    time_t              last_seen;
-} rc_mobile_slot_t;
+#ifndef RC_VERSION
+#define RC_VERSION      "dev"   /* CI passes -DRC_VERSION="X.Y.Z" */
+#endif
 
 typedef struct {
     char                name[RC_MAX_NAME_LEN + 1];
